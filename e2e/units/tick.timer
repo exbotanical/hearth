@@ -1,0 +1,10 @@
+[Unit]
+Description=Tick fixture
+
+[X-Hearth]
+
+[Timer]
+OnCalendar=hourly
+
+[Install]
+WantedBy=timers.target

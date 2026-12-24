@@ -1,0 +1,14 @@
+[Unit]
+Description=Web fixture
+
+[X-Hearth]
+Id=web-id
+Web=yes
+Health=/health
+
+[Service]
+Environment=PORT=8338
+ExecStart=/usr/bin/python3 -m http.server ${PORT} --bind 127.0.0.1 --directory %h/www
+
+[Install]
+WantedBy=default.target

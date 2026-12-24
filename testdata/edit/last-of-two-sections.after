@@ -1,0 +1,6 @@
+[X-Hearth]
+Enabled=no
+[Service]
+ExecStart=/bin/true
+[X-Hearth]
+Enabled=yes

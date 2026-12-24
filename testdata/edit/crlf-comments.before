@@ -1,0 +1,7 @@
+# A unit.
+[X-Hearth]
+; keep me
+Enabled=yes
+Name=CRLF
+[Service]
+ExecStart=/bin/true

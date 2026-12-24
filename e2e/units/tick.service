@@ -1,0 +1,6 @@
+[Unit]
+Description=Tick fixture job
+
+[Service]
+Type=oneshot
+ExecStart=/bin/true

@@ -1,0 +1,9 @@
+[Unit]
+Description=Web
+
+[X-Hearth]
+Web=yes
+Enabled=no
+
+[Service]
+Environment=PORT=8338
