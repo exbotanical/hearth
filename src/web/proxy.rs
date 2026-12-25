@@ -4,7 +4,6 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 
 use super::{AppState, ServerError, page};
-use crate::engine::registry::Registry;
 use crate::engine::systemd::Systemd;
 
 /// The hop-by-hop headers of RFC 9110 §7.6.1, which apply to one connection only. Every
@@ -33,7 +32,7 @@ pub async fn redirect(uri: Uri) -> Redirect {
 pub async fn forward<S: Systemd>(State(state): State<AppState<S>>, request: Request) -> Response {
     let path = request.uri().path().trim_start_matches('/');
     let (id, rest) = path.split_once('/').unwrap_or((path, ""));
-    let registry = match Registry::scan(&state.config.units) {
+    let registry = match state.scans.recent().await {
         Ok(registry) => registry,
         Err(error) => return ServerError(error).into_response(),
     };

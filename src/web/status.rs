@@ -7,7 +7,6 @@ use serde::Serialize;
 use super::health::{Health, PROBE_TIMEOUT, evaluate};
 use super::{AppState, ServerError, page};
 use crate::engine::error::Error;
-use crate::engine::registry::Registry;
 use crate::engine::status::{InvalidUnit, UnitStatus, statuses};
 use crate::engine::systemd::Systemd;
 
@@ -40,7 +39,7 @@ pub async fn api<S: Systemd>(
 
 /// Scans the units, then queries their states and checks their health concurrently.
 async fn collect<S: Systemd>(state: &AppState<S>) -> Result<Dashboard, Error> {
-    let registry = Registry::scan(&state.config.units)?;
+    let registry = state.scans.recent().await?;
     let statuses = statuses(&*state.systemd, &registry).await?;
     let units = join_all(statuses.into_iter().map(|status| async {
         let health = evaluate(

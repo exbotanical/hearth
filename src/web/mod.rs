@@ -2,10 +2,13 @@ mod guard;
 mod health;
 mod page;
 mod proxy;
+mod scans;
 mod status;
 mod toggle;
 
+use std::future::{Future, IntoFuture};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
@@ -17,10 +20,21 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::watch;
+
+use self::scans::Scans;
 
 use crate::engine::config::Config;
 use crate::engine::error::Error;
 use crate::engine::systemd::Systemd;
+
+/// How long requests reuse a scan of the unit files before the next request scans them again.
+const SCAN_FRESH_FOR: Duration = Duration::from_secs(2);
+
+/// How long a stopping server waits for its open connections, such as the event streams it
+/// proxies, to end before it exits.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// The HTTP/1 client that health checks and the proxy reach units through.
 type HttpClient = Client<HttpConnector, Body>;
@@ -30,6 +44,7 @@ struct AppState<S> {
     config: Arc<Config>,
     systemd: Arc<S>,
     client: HttpClient,
+    scans: Arc<Scans>,
 }
 
 impl<S> Clone for AppState<S> {
@@ -38,6 +53,7 @@ impl<S> Clone for AppState<S> {
             config: Arc::clone(&self.config),
             systemd: Arc::clone(&self.systemd),
             client: self.client.clone(),
+            scans: Arc::clone(&self.scans),
         }
     }
 }
@@ -57,21 +73,62 @@ impl IntoResponse for ServerError {
     }
 }
 
-/// Binds the configured address and serves the dashboard and the proxy on it.
+/// Binds the configured address and serves the dashboard and the proxy on it until SIGTERM, which
+/// systemd sends to stop a unit, or SIGINT.
 pub async fn serve(config: Config, systemd: impl Systemd) -> Result<(), Error> {
+    let mut terminate = signal(SignalKind::terminate()).map_err(Error::Signal)?;
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(Error::Signal)?;
     let addr = config.listen;
     let listener = TcpListener::bind(addr)
         .await
         .map_err(|source| Error::Bind { addr, source })?;
     eprintln!("hearth: listening on http://{addr}");
-    axum::serve(listener, router(config, systemd))
+    let stop = async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+    };
+    serve_until(listener, router(config, systemd), stop, SHUTDOWN_GRACE).await
+}
+
+/// Serves `app` until `stop` completes, then accepts no connection and waits up to `grace` for
+/// the open ones to end.
+async fn serve_until(
+    listener: TcpListener,
+    app: Router,
+    stop: impl Future<Output = ()> + Send + 'static,
+    grace: Duration,
+) -> Result<(), Error> {
+    let (stopping, mut stopped) = watch::channel(false);
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        stopped.wait_for(|stopping| *stopping).await.ok();
+    });
+    let deadline = async move {
+        stop.await;
+        stopping.send_replace(true);
+        tokio::time::sleep(grace).await;
+    };
+    tokio::select! {
+        result = server.into_future() => result.map_err(Error::Serve),
+        () = deadline => Ok(()),
+    }
+}
+
+/// Runs file work, such as a scan of the unit files or an edit of one, on the blocking pool, off
+/// the threads that serve requests.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work)
         .await
-        .map_err(Error::Serve)
+        .map_err(|join| Error::Task(join.to_string()))?
 }
 
 /// Every route behind the Host check, with the Origin check in front of the toggle.
 fn router<S: Systemd>(config: Config, systemd: S) -> Router {
     let state = AppState {
+        scans: Arc::new(Scans::new(config.units.clone(), SCAN_FRESH_FOR)),
         config: Arc::new(config),
         systemd: Arc::new(systemd),
         client: Client::builder(TokioExecutor::new()).build_http(),
@@ -103,6 +160,59 @@ mod tests {
     use super::*;
     use crate::engine::systemd::fake::Fake;
     use crate::testing::Units;
+
+    /// A server on an ephemeral port whose `/stream` response never ends, and the sender that stops it.
+    async fn stoppable(
+        grace: Duration,
+    ) -> (
+        std::net::SocketAddr,
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<Result<(), Error>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let endless = || async {
+            Body::from_stream(futures_util::stream::pending::<
+                Result<Vec<u8>, std::io::Error>,
+            >())
+        };
+        let app = Router::new().route("/stream", axum::routing::get(endless));
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(serve_until(
+            listener,
+            app,
+            async move {
+                stopped.await.ok();
+            },
+            grace,
+        ));
+        (addr, stop, server)
+    }
+
+    #[tokio::test]
+    async fn a_stopped_server_without_open_connections_returns_at_once() {
+        let (_, stop, server) = stoppable(Duration::from_secs(60)).await;
+        stop.send(()).unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(10), server).await;
+        assert!(matches!(result, Ok(Ok(Ok(())))));
+    }
+
+    #[tokio::test]
+    async fn a_stopped_server_ends_an_open_stream_after_the_grace_period() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (addr, stop, server) = stoppable(Duration::from_millis(50)).await;
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        stream
+            .write_all(b"GET /stream HTTP/1.1\r\nHost: x\r\n\r\n")
+            .await
+            .unwrap();
+        let mut head = [0; 12];
+        stream.read_exact(&mut head).await.unwrap();
+        assert_eq!(&head, b"HTTP/1.1 200");
+        stop.send(()).unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(10), server).await;
+        assert!(matches!(result, Ok(Ok(Ok(())))));
+    }
 
     pub fn app(units: &Units, fake: &Fake) -> Router {
         router(units.context.config.clone(), fake.clone())

@@ -16,7 +16,7 @@ pub fn set_enabled(path: &Path, enabled: bool) -> Result<(), Error> {
         path: path.to_path_buf(),
         source,
     })?;
-    let edited = with_enabled(&text, enabled).ok_or_else(|| Error::NoSystemSection {
+    let edited = with_enabled(&text, enabled).ok_or_else(|| Error::NoHearthSection {
         path: path.to_path_buf(),
     })?;
     write_atomic(path, edited.as_bytes())
@@ -132,7 +132,7 @@ mod tests {
             (&dir.path().join("missing"), |e| {
                 matches!(e, Error::Read { .. })
             }),
-            (&plain, |e| matches!(e, Error::NoSystemSection { .. })),
+            (&plain, |e| matches!(e, Error::NoHearthSection { .. })),
         ];
         for (path, expected) in cases {
             let error = set_enabled(path, true).unwrap_err();

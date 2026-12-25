@@ -12,6 +12,14 @@ pub const SECTION: &str = "X-Hearth";
 /// Ids that would shadow a route of the dashboard.
 const RESERVED_IDS: [&str; 2] = ["api", "units"];
 
+/// The keys of the section; any other key is a mistake, such as a misspelled `Enabled=`.
+const KEYS: [&str; 5] = ["Id", "Name", "Web", "Health", "Enabled"];
+
+/// The spellings of true and of false that systemd accepts, in any case (`parse_boolean` in
+/// systemd's src/basic/parse-util.c).
+const TRUE: [&str; 6] = ["1", "yes", "y", "true", "t", "on"];
+const FALSE: [&str; 6] = ["0", "no", "n", "false", "f", "off"];
+
 /// A unit file that opts in through a valid `[X-Hearth]` section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Unit {
@@ -41,6 +49,13 @@ impl Unit {
     }
 
     fn read(unit: &str, path: PathBuf, document: &Document) -> Result<Self, Error> {
+        if let Some(assignment) = document.assignments.iter().find(|assignment| {
+            assignment.section == SECTION && !KEYS.contains(&assignment.key.as_str())
+        }) {
+            return Err(Error::UnknownKey {
+                key: assignment.key.clone(),
+            });
+        }
         let field = |key| {
             document
                 .last(SECTION, key)
@@ -100,8 +115,20 @@ fn validate_id(id: &str) -> Result<(), Error> {
 fn boolean(key: &'static str, value: Option<&str>, default: bool) -> Result<bool, Error> {
     match value {
         None => Ok(default),
-        Some("yes") => Ok(true),
-        Some("no") => Ok(false),
+        Some(value)
+            if TRUE
+                .iter()
+                .any(|spelling| value.eq_ignore_ascii_case(spelling)) =>
+        {
+            Ok(true)
+        }
+        Some(value)
+            if FALSE
+                .iter()
+                .any(|spelling| value.eq_ignore_ascii_case(spelling)) =>
+        {
+            Ok(false)
+        }
         Some(value) => Err(Error::InvalidBoolean {
             key,
             value: value.to_owned(),
@@ -264,7 +291,7 @@ mod tests {
 
     #[test]
     fn invalid_sections_report_their_reason() {
-        let cases: [(&str, &str, Expect); 13] = [
+        let cases: [(&str, &str, Expect); 15] = [
             ("Bad.service", "", |e| matches!(e, Error::InvalidId { .. })),
             ("a.service", "Id=-a", |e| {
                 matches!(e, Error::InvalidId { .. })
@@ -278,11 +305,17 @@ mod tests {
             ("a.service", "Id=units", |e| {
                 matches!(e, Error::ReservedId { .. })
             }),
-            ("a.service", "Web=true", |e| {
+            ("a.service", "Web=maybe", |e| {
                 matches!(e, Error::InvalidBoolean { key: "Web", .. })
             }),
-            ("a.service", "Enabled=1", |e| {
+            ("a.service", "Enabled=2", |e| {
                 matches!(e, Error::InvalidBoolean { key: "Enabled", .. })
+            }),
+            ("a.service", "Enable=no", |e| {
+                matches!(e, Error::UnknownKey { .. })
+            }),
+            ("a.service", "id=a", |e| {
+                matches!(e, Error::UnknownKey { .. })
             }),
             ("a.service", "Health=health", |e| {
                 matches!(e, Error::InvalidHealth { .. })
@@ -313,6 +346,39 @@ mod tests {
                     Err(Error::InvalidPort { .. })
                 ),
                 "{port}"
+            );
+        }
+    }
+    #[test]
+    fn every_systemd_spelling_of_a_boolean_is_accepted_in_any_case() {
+        let cases = [
+            ("1", true),
+            ("yes", true),
+            ("Y", true),
+            ("TRUE", true),
+            ("t", true),
+            ("On", true),
+            ("0", false),
+            ("No", false),
+            ("n", false),
+            ("false", false),
+            ("F", false),
+            ("OFF", false),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(
+                boolean("Web", Some(value), !expected).unwrap(),
+                expected,
+                "{value}"
+            );
+        }
+        for value in ["", "2", "yess", "enabled", " yes"] {
+            assert!(
+                matches!(
+                    boolean("Web", Some(value), true),
+                    Err(Error::InvalidBoolean { .. })
+                ),
+                "{value:?}"
             );
         }
     }

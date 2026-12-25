@@ -23,7 +23,7 @@ binary, `hearth-<tag>-x86_64-unknown-linux-musl.tar.gz`, with its SHA-256 checks
 hearth list [--json]    Prints each unit: id, name, path, state, PID, port, and Enabled=
 hearth apply            Enables and starts each unit set to Enabled=yes, and stops and
                         disables each unit set to Enabled=no; prints one line per change
-hearth serve            Serves the dashboard on the listen address
+hearth serve            Serves the dashboard on the listen address until SIGTERM or SIGINT
 ```
 
 Every command reads `hearth/config.toml` in `$XDG_CONFIG_HOME` (default `~/.config`), or the
@@ -77,9 +77,11 @@ WantedBy=default.target
 | `Enabled` | `yes` or `no`                                            | `yes`                                   |
 
 The port is the last `PORT=` in the `Environment=` lines of `[Service]`; `Web=yes` and `Health=`
-require one, and a `.timer` has none. The ids `api` and `units` are reserved. A unit with an
-invalid section, or whose id another unit shares, is reported with the reason and never acted
-on.
+require one, and a `.timer` has none. The ids `api` and `units` are reserved. `Web` and `Enabled` take the booleans that systemd
+accepts, in any case: `1`, `yes`, `y`, `true`, `t`, and `on`, or `0`, `no`, `n`, `false`, `f`,
+and `off`. A key outside the table, such as a misspelled `Enabled=`, makes the section invalid.
+A unit with an invalid section, or whose id another unit shares, is reported with the reason and
+never acted on.
 
 ## Dashboard
 
@@ -93,6 +95,11 @@ on.
 
 A toggle rewrites only the `Enabled=` line of the unit file, in one rename that keeps the file's
 mode, then reloads the manager and enables and starts the unit, or stops and disables it.
+
+The dashboard and the proxy reuse a scan of the unit files for 2 seconds, so a unit file added
+or changed in that time shows on the next page load after it; a toggle scans again. On SIGTERM,
+which systemd sends to stop the unit, or SIGINT, `serve` accepts no connection and exits once the
+open ones end, or after 5 seconds, which ends the event streams it proxies.
 
 Health is `failed` or `inactive` from the unit's state; a running unit is `healthy` or
 `unhealthy` from a GET of its `Health=` path with a 2 second timeout, and `active` without one.

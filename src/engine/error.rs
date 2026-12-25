@@ -60,7 +60,7 @@ pub enum Error {
     DuplicateId { id: String },
 
     #[error("{path} has no [X-Hearth] section")]
-    NoSystemSection { path: PathBuf },
+    NoHearthSection { path: PathBuf },
 
     #[error("the systemd user manager has no unit {name}")]
     NoSuchUnit { name: String },
@@ -73,6 +73,15 @@ pub enum Error {
 
     #[error("serving HTTP")]
     Serve(#[source] io::Error),
+
+    #[error("installing the handlers of SIGTERM and SIGINT")]
+    Signal(#[source] io::Error),
+
+    #[error("a blocking task failed: {0}")]
+    Task(String),
+
+    #[error("[X-Hearth] has no key {key}")]
+    UnknownKey { key: String },
 
     #[error("serializing JSON")]
     Json(#[source] serde_json::Error),

@@ -4,10 +4,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
-use super::{AppState, ServerError};
+use super::{AppState, ServerError, blocking};
 use crate::engine::edit::set_enabled;
 use crate::engine::reconcile::reconcile;
-use crate::engine::registry::Registry;
 use crate::engine::systemd::Systemd;
 use crate::engine::unit::Unit;
 
@@ -24,13 +23,14 @@ enum Setting {
 }
 
 /// Writes `Enabled=` into the file of the unit `id`, found in a fresh scan, then reloads the
-/// manager and brings the unit to the setting, and redirects to the dashboard.
+/// manager and brings the unit to the setting, and redirects to the dashboard. The edit drops
+/// the scan that requests share, so the dashboard shows the new setting.
 pub async fn toggle<S: Systemd>(
     State(state): State<AppState<S>>,
     Path(id): Path<String>,
     Form(toggle): Form<Toggle>,
 ) -> Result<Response, ServerError> {
-    let registry = Registry::scan(&state.config.units)?;
+    let registry = state.scans.fresh().await?;
     let Some(unit) = registry.find(&id) else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
@@ -38,7 +38,9 @@ pub async fn toggle<S: Systemd>(
         enabled: toggle.enabled == Setting::Yes,
         ..unit.clone()
     };
-    set_enabled(&unit.path, unit.enabled)?;
+    let (path, enabled) = (unit.path.clone(), unit.enabled);
+    blocking(move || set_enabled(&path, enabled)).await?;
+    state.scans.forget();
     state.systemd.daemon_reload().await?;
     reconcile(&*state.systemd, &unit).await?;
     Ok(Redirect::to("/").into_response())
