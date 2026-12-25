@@ -1,6 +1,6 @@
 [package]
 name = "hearth"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.99"
 description = "Manages systemd user units that opt in through an [X-Hearth] section, and serves a dashboard and reverse proxy for them"
