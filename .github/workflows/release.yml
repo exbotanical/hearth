@@ -22,6 +22,16 @@ jobs:
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
           test "$GITHUB_REF_NAME" = "v$version"
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+
+      # The binary embeds the dashboard, which the front end's build writes to web/dist.
+      - name: Build the dashboard
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+
       # The musl target links a static binary, which runs on any x86_64 Linux whatever its glibc.
       - name: Build
         run: |

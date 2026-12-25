@@ -8,14 +8,18 @@ section does not change how systemd runs a unit.
 
 ## Install
 
-Prerequisites: Rust 1.99 or later, and a systemd user manager reachable on the session bus.
+Prerequisites: a systemd user manager reachable on the session bus.
+
+Each [release](https://github.com/exbotanical/hearth/releases) has a static x86_64 Linux binary,
+`hearth-<tag>-x86_64-unknown-linux-musl.tar.gz`, with its SHA-256 checksum. To build from source,
+build the dashboard first, because the binary embeds it; this needs Rust 1.99 or later and
+Node.js at the version in `web/.nvmrc`:
 
 ```bash
-cargo install --locked --git https://github.com/exbotanical/hearth
+npm --prefix web ci
+npm --prefix web run build
+cargo install --locked --path .
 ```
-
-Each [release](https://github.com/exbotanical/hearth/releases) also has a static x86_64 Linux
-binary, `hearth-<tag>-x86_64-unknown-linux-musl.tar.gz`, with its SHA-256 checksum.
 
 ## Usage
 
@@ -145,13 +149,13 @@ scripts/e2e.bash
 ```
 
 `check.bash` type-checks, lints, and format-checks the dashboard in `web/`, runs its unit tests
-with Vitest, failing below 90% line coverage, and fails when the committed build in `web/dist`
-differs from a fresh build. It then checks the lock file, formatting, and lints, and runs the
+with Vitest, failing below 90% line coverage, and builds it into `web/dist`. It then checks the lock file, formatting, and lints, and runs the
 tests with [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), failing below 90% line
 coverage. `e2e.bash` builds the static binary and an Ubuntu image that runs systemd, and checks
 every command against a test user's manager in a privileged Docker container.
 
-The binary embeds `web/dist`, so a change to the dashboard is committed with its build:
+The binary embeds `web/dist`, which the repository does not track, so build the dashboard before
+`cargo build` or `cargo test`:
 
 ```bash
 npm --prefix web ci

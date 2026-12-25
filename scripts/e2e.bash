@@ -106,6 +106,9 @@ main() {
   cd -- "$root"
   trap cleanup EXIT
 
+  # The binary embeds the dashboard that the front end's build writes to web/dist.
+  npm --prefix web ci --silent
+  npm --prefix web run --silent build > /dev/null
   rustup target add "$TARGET"
   cargo build --locked --release --target "$TARGET"
   context=$(mktemp -d)

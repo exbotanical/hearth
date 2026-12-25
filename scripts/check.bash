@@ -8,13 +8,8 @@ set -euo pipefail
 
 readonly COVERAGE_FLOOR=90
 
-die() {
-  printf '%s\n' "$@" >&2
-  exit 1
-}
-
-# The binary embeds web/dist, so the committed build must be the build of the sources. The unit
-# tests' coverage floor is set in web/vite.config.ts.
+# The binary embeds web/dist, which the build writes, so the front end builds before cargo runs.
+# The unit tests' coverage floor is set in web/vite.config.ts.
 check_web() {
   npm --prefix web ci --silent
   npm --prefix web run --silent typecheck
@@ -22,8 +17,6 @@ check_web() {
   npm --prefix web run --silent format:check
   npm --prefix web test --silent
   npm --prefix web run --silent build > /dev/null
-  [[ -z "$(git status --porcelain -- web/dist)" ]] ||
-    die 'web/dist differs from a build of web/src; commit the output of npm --prefix web run build'
 }
 
 main() {
