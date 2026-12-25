@@ -1,0 +1,47 @@
+/* The colour tokens of the light and the dark appearance. */
+
+:root[data-appearance='light'] {
+  color-scheme: light;
+  --bg: oklch(0.965 0.022 85);
+  --surface: oklch(0.99 0.012 85);
+  --surface-2: oklch(0.94 0.026 82);
+  --line: oklch(0.87 0.03 75);
+  --text: oklch(0.25 0.025 50);
+  --text-2: oklch(0.45 0.035 50);
+  --accent: oklch(0.6 0.19 42);
+  --accent-ink: oklch(0.5 0.17 38);
+  --focus: oklch(0.55 0.19 40);
+  --switch-off: oklch(0.6 0.02 60);
+  --thumb: oklch(0.995 0.005 85);
+  --banner-bg: oklch(0.93 0.05 35);
+  --banner-text: oklch(0.38 0.14 30);
+  --tone-ok: oklch(0.58 0.15 150);
+  --tone-info: oklch(0.55 0.14 250);
+  --tone-warn: oklch(0.66 0.15 75);
+  --tone-idle: oklch(0.62 0.015 60);
+  --tone-danger: oklch(0.55 0.2 27);
+  --shadow: oklch(0.35 0.03 50 / 0.12);
+}
+
+:root[data-appearance='dark'] {
+  color-scheme: dark;
+  --bg: oklch(0.19 0.012 50);
+  --surface: oklch(0.23 0.014 50);
+  --surface-2: oklch(0.27 0.016 50);
+  --line: oklch(0.34 0.016 50);
+  --text: oklch(0.94 0.014 80);
+  --text-2: oklch(0.78 0.022 70);
+  --accent: oklch(0.7 0.17 48);
+  --accent-ink: oklch(0.78 0.14 58);
+  --focus: oklch(0.8 0.14 62);
+  --switch-off: oklch(0.52 0.015 55);
+  --thumb: oklch(0.2 0.012 50);
+  --banner-bg: oklch(0.3 0.07 30);
+  --banner-text: oklch(0.9 0.05 40);
+  --tone-ok: oklch(0.76 0.15 150);
+  --tone-info: oklch(0.72 0.12 245);
+  --tone-warn: oklch(0.82 0.15 85);
+  --tone-idle: oklch(0.6 0.012 60);
+  --tone-danger: oklch(0.68 0.19 25);
+  --shadow: oklch(0 0 0 / 0.35);
+}

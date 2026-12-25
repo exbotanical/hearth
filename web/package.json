@@ -1,0 +1,44 @@
+{
+  "name": "hearth-web",
+  "type": "module",
+  "private": true,
+  "description": "The dashboard of hearth",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --build",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run --coverage",
+    "test:e2e": "vite build && playwright test"
+  },
+  "dependencies": {
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@eslint/compat": "^2.1.1",
+    "@exbotanical/eslint-config": "^3.0.0",
+    "@exbotanical/prettier-config": "^4.0.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vue/test-utils": "^2.6.0",
+    "@vue/tsconfig": "^0.9.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.14.0",
+    "eslint-processor-vue-blocks": "^2.0.0",
+    "happy-dom": "^21.0.4",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^3.4.4"
+  }
+}

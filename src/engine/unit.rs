@@ -10,7 +10,7 @@ use super::ini::Document;
 pub const SECTION: &str = "X-Hearth";
 
 /// Ids that would shadow a route of the dashboard.
-const RESERVED_IDS: [&str; 2] = ["api", "units"];
+const RESERVED_IDS: [&str; 2] = ["api", "assets"];
 
 /// The keys of the section; any other key is a mistake, such as a misspelled `Enabled=`.
 const KEYS: [&str; 5] = ["Id", "Name", "Web", "Health", "Enabled"];
@@ -302,7 +302,7 @@ mod tests {
             ("a.service", "Id=", |e| matches!(e, Error::InvalidId { .. })),
             ("a@1.service", "", |e| matches!(e, Error::InvalidId { .. })),
             ("api.service", "", |e| matches!(e, Error::ReservedId { .. })),
-            ("a.service", "Id=units", |e| {
+            ("a.service", "Id=assets", |e| {
                 matches!(e, Error::ReservedId { .. })
             }),
             ("a.service", "Web=maybe", |e| {

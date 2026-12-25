@@ -22,18 +22,6 @@ pub enum Health {
     Unhealthy,
 }
 
-impl Health {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Failed => "failed",
-            Self::Inactive => "inactive",
-            Self::Active => "active",
-            Self::Healthy => "healthy",
-            Self::Unhealthy => "unhealthy",
-        }
-    }
-}
-
 /// Evaluates a unit's health from its state and, for a running unit with `Health=`, from a GET
 /// of that path on its port: a 2xx response within `timeout` is healthy. A unit on `own_port`,
 /// the port this server listens on, is not probed, because answering the probe checks the
@@ -203,15 +191,15 @@ mod tests {
     }
 
     #[test]
-    fn health_names_match_their_json() {
-        for health in [
-            Health::Failed,
-            Health::Inactive,
-            Health::Active,
-            Health::Healthy,
-            Health::Unhealthy,
+    fn health_serializes_as_the_names_the_front_end_reads() {
+        for (health, name) in [
+            (Health::Failed, "failed"),
+            (Health::Inactive, "inactive"),
+            (Health::Active, "active"),
+            (Health::Healthy, "healthy"),
+            (Health::Unhealthy, "unhealthy"),
         ] {
-            assert_eq!(serde_json::to_value(health).unwrap(), health.as_str());
+            assert_eq!(serde_json::to_value(health).unwrap(), name);
         }
     }
 }

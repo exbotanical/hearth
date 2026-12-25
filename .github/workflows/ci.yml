@@ -18,6 +18,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+
       # rustup reads the toolchain and its components from rust-toolchain.toml.
       - name: Install the toolchain
         run: rustup show active-toolchain || rustup toolchain install
@@ -42,3 +46,21 @@ jobs:
       # against the user manager of a test user.
       - name: End-to-end
         run: scripts/e2e.bash
+
+  web-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+
+      - name: Install the dashboard's packages and browser
+        run: |
+          npm --prefix web ci
+          npx --prefix web playwright install --with-deps chromium
+
+      # The suite runs against a build of the dashboard and answers its API through page.route.
+      - name: Dashboard end-to-end
+        run: npm --prefix web run test:e2e

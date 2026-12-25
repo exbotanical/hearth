@@ -1,5 +1,5 @@
 //! The checks that keep other sites from driving the dashboard through a browser: a Host check
-//! against DNS rebinding, and an Origin check against cross-site form posts.
+//! against DNS rebinding, and an Origin check against cross-site posts.
 
 use std::sync::Arc;
 
@@ -155,12 +155,12 @@ mod tests {
     async fn a_toggle_without_the_dashboard_origin_is_forbidden() {
         let units = Units::new(&[("a.service", "[X-Hearth]\n")]);
         for origin in [None, Some("http://evil.example")] {
-            let mut request = Request::post("/units/a/enabled")
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+            let mut request = Request::post("/api/units/a/enabled")
+                .header(header::CONTENT_TYPE, "application/json");
             if let Some(origin) = origin {
                 request = request.header(header::ORIGIN, origin);
             }
-            let request = request.body(Body::from("enabled=no")).unwrap();
+            let request = request.body(Body::from(r#"{"enabled":false}"#)).unwrap();
             let (status, _, _) = send(app(&units, &Fake::default()), request).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{origin:?}");
             assert_eq!(units.read("a.service"), "[X-Hearth]\n");

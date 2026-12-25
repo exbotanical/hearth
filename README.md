@@ -77,7 +77,7 @@ WantedBy=default.target
 | `Enabled` | `yes` or `no`                                            | `yes`                                   |
 
 The port is the last `PORT=` in the `Environment=` lines of `[Service]`; `Web=yes` and `Health=`
-require one, and a `.timer` has none. The ids `api` and `units` are reserved. `Web` and `Enabled` take the booleans that systemd
+require one, and a `.timer` has none. The ids `api` and `assets` are reserved. `Web` and `Enabled` take the booleans that systemd
 accepts, in any case: `1`, `yes`, `y`, `true`, `t`, and `on`, or `0`, `no`, `n`, `false`, `f`,
 and `off`. A key outside the table, such as a misspelled `Enabled=`, makes the section invalid.
 A unit with an invalid section, or whose id another unit shares, is reported with the reason and
@@ -85,19 +85,40 @@ never acted on.
 
 ## Dashboard
 
-| Route                       | Response                                                       |
-| --------------------------- | -------------------------------------------------------------- |
-| `GET /`                     | The units, refreshed every 10 seconds                          |
-| `GET /api/units`            | The same data as JSON                                          |
-| `POST /units/<id>/enabled`  | Sets `Enabled=` to the form field `enabled` (`yes` or `no`)    |
-| `GET /<id>`                 | 308 to `/<id>/`                                                |
-| `/<id>/<path>`              | The unit's `http://127.0.0.1:<port>/<path>`, for `Web=yes`     |
+The dashboard at `/` shows a card per unit with its name, id, health, PID, port, and unit file,
+an Open link to `/<id>/` for a `Web=yes` unit, and an Enabled switch. Invalid units are listed
+below the cards with their paths and reasons. The page asks for `/api/units` every 5 seconds
+while it is visible, and at once when it becomes visible again or after a toggle; a failed
+request shows a banner above the last units it received. The appearance is the system's colour
+scheme, or light or dark as chosen in the header, which the browser stores in `localStorage`.
 
-A toggle rewrites only the `Enabled=` line of the unit file, in one rename that keeps the file's
-mode, then reloads the manager and enables and starts the unit, or stops and disables it.
+| Route                          | Response                                                       |
+| ------------------------------ | -------------------------------------------------------------- |
+| `GET /`                        | The dashboard                                                  |
+| `GET /api/units`               | The units and the invalid units as JSON                        |
+| `POST /api/units/<id>/enabled` | Sets `Enabled=`, and answers the unit as `/api/units` lists it |
+| `GET /<id>`                    | 308 to `/<id>/`                                                |
+| `/<id>/<path>`                 | The unit's `http://127.0.0.1:<port>/<path>`, for `Web=yes`     |
 
-The dashboard and the proxy reuse a scan of the unit files for 2 seconds, so a unit file added
-or changed in that time shows on the next page load after it; a toggle scans again. On SIGTERM,
+The dashboard's scripts and styles are served from `/assets/` with a year of caching, because
+their file names contain a hash of their content; the page and the icons are revalidated on
+each load.
+
+A toggle takes the body `{"enabled": true}` or `{"enabled": false}` with
+`Content-Type: application/json`:
+
+```bash
+curl --header 'Origin: http://hearth' --header 'Content-Type: application/json' \
+  --data '{"enabled": false}' http://hearth/api/units/notes/enabled
+```
+
+It rewrites only the `Enabled=` line of the unit file, in one rename that keeps the file's mode,
+then reloads the manager and enables and starts the unit, or stops and disables it. An unknown
+id answers 404, another content type 415, a body that is not JSON 400, and JSON other than
+`enabled` with a boolean 422.
+
+The listing and the proxy reuse a scan of the unit files for 2 seconds, so a unit file added
+or changed in that time shows in the listing after it; a toggle scans again. On SIGTERM,
 which systemd sends to stop the unit, or SIGINT, `serve` accepts no connection and exits once the
 open ones end, or after 5 seconds, which ends the event streams it proxies.
 
@@ -112,16 +133,33 @@ connections answers 502.
 Requests whose Host header is not `host`, `localhost`, or `127.0.0.1`, with or without the
 listen port, answer 421. A toggle without an Origin header of `http://<host>`,
 `http://localhost:<port>`, or `http://127.0.0.1:<port>` answers 403, which keeps other sites
-from posting the form.
+from toggling units through a browser.
 
 ## Development
+
+Prerequisites: Node.js at the version in `web/.nvmrc`, and Docker for `e2e.bash`.
 
 ```bash
 scripts/check.bash
 scripts/e2e.bash
 ```
 
-`check.bash` checks the lock file, formatting, and lints, and runs the tests with
-[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), failing below 90% line coverage.
-`e2e.bash` builds the static binary and an Ubuntu image that runs systemd, and checks every
-command against a test user's manager in a privileged Docker container.
+`check.bash` type-checks, lints, and format-checks the dashboard in `web/`, runs its unit tests
+with Vitest, failing below 90% line coverage, and fails when the committed build in `web/dist`
+differs from a fresh build. It then checks the lock file, formatting, and lints, and runs the
+tests with [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), failing below 90% line
+coverage. `e2e.bash` builds the static binary and an Ubuntu image that runs systemd, and checks
+every command against a test user's manager in a privileged Docker container.
+
+The binary embeds `web/dist`, so a change to the dashboard is committed with its build:
+
+```bash
+npm --prefix web ci
+npm --prefix web run dev        # Vite on http://127.0.0.1:5173, proxying /api to hearth serve
+npm --prefix web test           # Vitest with coverage
+npm --prefix web run test:e2e   # builds, then runs Playwright against vite preview
+npm --prefix web run build      # writes web/dist
+```
+
+The Playwright suite answers the API through `page.route`, so it needs no running `hearth`;
+`npx --prefix web playwright install chromium` installs its browser.

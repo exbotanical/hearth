@@ -10,6 +10,7 @@ readonly IMAGE=hearth-e2e
 readonly TIMEOUT_SECONDS=60
 readonly RUNTIME_DIR=/run/user/1001
 readonly DASHBOARD=http://127.0.0.1:8340
+readonly JSON='Content-Type: application/json'
 
 container=""
 context=""
@@ -82,14 +83,21 @@ health_is() {
     '.units[] | select(.id == $id) | .health == $health'
 }
 
+# Sets Enabled= of the web unit to true or false through the API, and prints the answered unit's
+# setting.
 toggle() {
-  status "/units/web-id/enabled" --data "enabled=$1" --header "Origin: $DASHBOARD"
+  dashboard /api/units/web-id/enabled --fail --header "Origin: $DASHBOARD" \
+    --header "$JSON" --data "{\"enabled\":$1}" | jq --raw-output .enabled
 }
 
-# Prints the id of each unit that the dashboard has a toggle for.
-toggle_ids() {
-  dashboard / | grep --only-matching --extended-regexp '/units/[a-z0-9-]+/enabled' \
-    | cut --delimiter=/ --fields=3 | paste --serial --delimiters=' '
+# Prints the path of the script that the dashboard's page loads.
+script_path() {
+  dashboard / | grep --only-matching --extended-regexp '/assets/[^"]+\.js'
+}
+
+# Prints the Content-Type of a response of the dashboard.
+content_type() {
+  dashboard "$1" --output /dev/null --write-out '%{content_type}'
 }
 
 main() {
@@ -120,22 +128,24 @@ main() {
   wait_for "the dashboard" dashboard /api/units --fail
   wait_for "the web unit to be healthy" health_is web-id healthy
   check "the timer is active" "true" "$(health_is tick active)"
-  check "the dashboard lists both toggles" "tick web-id" "$(toggle_ids)"
+  check "the dashboard serves the app" "1" "$(dashboard / | grep --count '<div id="app"></div>')"
+  check "the dashboard serves its script" "text/javascript" "$(content_type "$(script_path)")"
+  check "the dashboard serves its icon" "image/svg+xml" "$(content_type /favicon.svg)"
   check "the proxy serves the unit's root" "1" \
     "$(dashboard /web-id/ | grep --count 'href="health"')"
   check "the proxy serves a unit's file" "ok" "$(dashboard /web-id/health)"
   check "another host is misdirected" "421" "$(status / --header 'Host: evil.example')"
 
   check "a toggle without Origin is forbidden" "403" \
-    "$(status /units/web-id/enabled --data enabled=no)"
-  check "toggling off redirects to the dashboard" "303" "$(toggle no)"
+    "$(status /api/units/web-id/enabled --header "$JSON" --data '{"enabled":false}')"
+  check "toggling off answers the unit disabled" "false" "$(toggle false)"
   wait_for "the web unit to stop" unit_is web.service inactive
   check "toggling off edits the file" "Enabled=no" \
     "$(as_tester grep '^Enabled=' .config/systemd/user/web.service)"
   check "toggling off disables the unit" "disabled" \
     "$(as_tester systemctl --user is-enabled web.service || true)"
 
-  check "toggling on redirects to the dashboard" "303" "$(toggle yes)"
+  check "toggling on answers the unit enabled" "true" "$(toggle true)"
   wait_for "the web unit to start" unit_is web.service active
   check "apply after the toggles changes nothing" "" "$(as_tester hearth apply)"
   printf 'e2e: passed\n'

@@ -3,7 +3,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 
-use super::{AppState, ServerError, page};
+use super::{AppState, ServerError};
 use crate::engine::systemd::Systemd;
 
 /// The hop-by-hop headers of RFC 9110 §7.6.1, which apply to one connection only. Every
@@ -60,12 +60,19 @@ pub async fn forward<S: Systemd>(State(state): State<AppState<S>>, request: Requ
             remove_hop_by_hop(&mut parts.headers);
             Response::from_parts(parts, Body::new(body))
         }
-        Err(_) => (
-            StatusCode::BAD_GATEWAY,
-            Html(page::bad_gateway(&id).into_string()),
-        )
-            .into_response(),
+        Err(_) => (StatusCode::BAD_GATEWAY, Html(bad_gateway(&id))).into_response(),
     }
+}
+
+/// The page for a unit whose web interface does not accept connections. Ids are lowercase
+/// letters, digits, and hyphens, so `id` needs no escaping.
+fn bad_gateway(id: &str) -> String {
+    format!(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <title>502 Bad Gateway</title></head><body><main><h1>502 Bad Gateway</h1>\
+         <p>The web interface of <code>{id}</code> does not accept connections.</p>\
+         <p><a href=\"/\">Back to the units</a></p></main></body></html>\n"
+    )
 }
 
 /// Removes the hop-by-hop headers and adds the `X-Forwarded-*` headers. The Host header stays as

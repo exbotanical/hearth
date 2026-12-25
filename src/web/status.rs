@@ -1,11 +1,10 @@
 use axum::Json;
 use axum::extract::State;
-use axum::response::Html;
 use futures_util::future::join_all;
 use serde::Serialize;
 
 use super::health::{Health, PROBE_TIMEOUT, evaluate};
-use super::{AppState, ServerError, page};
+use super::{AppState, ServerError};
 use crate::engine::error::Error;
 use crate::engine::status::{InvalidUnit, UnitStatus, statuses};
 use crate::engine::systemd::Systemd;
@@ -24,35 +23,30 @@ pub struct Row {
     pub health: Health,
 }
 
-pub async fn dashboard<S: Systemd>(
-    State(state): State<AppState<S>>,
-) -> Result<Html<String>, ServerError> {
-    let dashboard = collect(&state).await?;
-    Ok(Html(page::dashboard(&dashboard).into_string()))
-}
-
 pub async fn api<S: Systemd>(
     State(state): State<AppState<S>>,
 ) -> Result<Json<Dashboard>, ServerError> {
     Ok(Json(collect(&state).await?))
 }
 
+/// Checks the health of a unit in its state.
+pub async fn row<S: Systemd>(state: &AppState<S>, status: UnitStatus) -> Row {
+    let health = evaluate(
+        &state.client,
+        &status.unit,
+        &status.state,
+        state.config.listen.port(),
+        PROBE_TIMEOUT,
+    )
+    .await;
+    Row { status, health }
+}
+
 /// Scans the units, then queries their states and checks their health concurrently.
 async fn collect<S: Systemd>(state: &AppState<S>) -> Result<Dashboard, Error> {
     let registry = state.scans.recent().await?;
     let statuses = statuses(&*state.systemd, &registry).await?;
-    let units = join_all(statuses.into_iter().map(|status| async {
-        let health = evaluate(
-            &state.client,
-            &status.unit,
-            &status.state,
-            state.config.listen.port(),
-            PROBE_TIMEOUT,
-        )
-        .await;
-        Row { status, health }
-    }))
-    .await;
+    let units = join_all(statuses.into_iter().map(|status| row(state, status))).await;
     Ok(Dashboard {
         units,
         invalid: registry.invalid.iter().map(InvalidUnit::from).collect(),
@@ -78,26 +72,6 @@ mod tests {
         ]);
         let fake = Fake::new([("web.service", FakeUnit::running(42))]);
         (units, fake)
-    }
-
-    #[tokio::test]
-    async fn the_dashboard_lists_every_unit_with_its_toggle() {
-        let (units, fake) = fixture();
-        let (status, _, body) = send(app(&units, &fake), get("/")).await;
-        assert_eq!(status, StatusCode::OK);
-        for expected in [
-            "<meta http-equiv=\"refresh\" content=\"10\">",
-            "Web &lt;app&gt;",
-            "<a href=\"/web-id/\">",
-            "<form method=\"post\" action=\"/units/web-id/enabled\">",
-            "<input type=\"hidden\" name=\"enabled\" value=\"no\">",
-            "<form method=\"post\" action=\"/units/tick/enabled\">",
-            "<input type=\"hidden\" name=\"enabled\" value=\"yes\">",
-            "bad.service",
-        ] {
-            assert!(body.contains(expected), "{expected}\n{body}");
-        }
-        assert!(!body.contains("/units/bad/enabled"));
     }
 
     #[tokio::test]
@@ -130,9 +104,7 @@ mod tests {
     async fn an_invalid_pattern_is_a_server_error() {
         let (mut units, fake) = fixture();
         units.context.config.units = vec!["[".into()];
-        for uri in ["/", "/api/units"] {
-            let (status, _, _) = send(app(&units, &fake), get(uri)).await;
-            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{uri}");
-        }
+        let (status, _, _) = send(app(&units, &fake), get("/api/units")).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     }
 }

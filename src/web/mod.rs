@@ -1,6 +1,6 @@
+mod assets;
 mod guard;
 mod health;
-mod page;
 mod proxy;
 mod scans;
 mod status;
@@ -125,7 +125,8 @@ async fn blocking<T: Send + 'static>(
         .map_err(|join| Error::Task(join.to_string()))?
 }
 
-/// Every route behind the Host check, with the Origin check in front of the toggle.
+/// Every route behind the Host check, with the Origin check in front of the toggle. The front
+/// end's files have static routes, which take precedence over the proxy's `/{id}` routes.
 fn router<S: Systemd>(config: Config, systemd: S) -> Router {
     let state = AppState {
         scans: Arc::new(Scans::new(config.units.clone(), SCAN_FRESH_FOR)),
@@ -137,10 +138,17 @@ fn router<S: Systemd>(config: Config, systemd: S) -> Router {
         Arc::clone(&state.config),
         guard::require_origin,
     ));
-    Router::new()
-        .route("/", get(status::dashboard::<S>))
+    let files = assets::top_level_files().fold(Router::new(), |files, name| {
+        files.route(&format!("/{name}"), get(assets::file_at))
+    });
+    files
+        .route("/", get(assets::index))
+        .route(
+            &format!("/{}/{{*path}}", assets::HASHED),
+            get(assets::file_at),
+        )
         .route("/api/units", get(status::api::<S>))
-        .route("/units/{id}/enabled", toggle)
+        .route("/api/units/{id}/enabled", toggle)
         .route("/{id}", get(proxy::redirect))
         .route("/{id}/", any(proxy::forward::<S>))
         .route("/{id}/{*rest}", any(proxy::forward::<S>))
